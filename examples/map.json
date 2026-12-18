@@ -1,0 +1,19 @@
+{
+  "bindings": {
+    "/counts/input": "/source_cells",
+    "/counts/retained": "/output_cells",
+    "/counts/usable": "/usable",
+    "/counts/linked": "/linked",
+    "/source": "/source",
+    "/status": "/status",
+    "/uncertainty": "/uncertainty",
+    "/changes": "/issues"
+  },
+  "files": {
+    "/files/clean": "audit/clean.csv",
+    "/files/quality": "audit/quality.json"
+  },
+  "tables": {
+    "audit/clean.csv": "clean.csv"
+  }
+}

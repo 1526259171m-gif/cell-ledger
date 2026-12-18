@@ -1,0 +1,13 @@
+source_line,arm,visit,metric,reported,unit,qc
+01,A,D01,conc,−999,mg/L,OK
+02,B,D01,conc,0,mg/L,OK
+03,C,D01,conc,2.5,mg/L,FAIL
+04,c,D01,conc,2.5,mg/L,OK
+05,D,D01,conc,3.0×10^3,μg/L,OK
+06,E,D01,conc,１．２５,mg L⁻¹,OK
+07,F,D01,conc,<0.2,mg/L,OK
+08,G,D01,conc,2,mg/L,OK
+09,g,D01,conc,3,mg/L,OK
+10,H,D01,rate,0.45,ratio,OK
+11,I,D01,conc,ND,mg/L,OK
+12,h,D01,rate,45,%,OK

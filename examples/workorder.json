@@ -1,0 +1,27 @@
+{
+  "case_id": "demo-v2",
+  "source": "Synthetic example, mini.csv",
+  "basis": "Synthetic dictionary in references/workflow.md, example only",
+  "long": {
+    "value": "reported",
+    "unit": "unit",
+    "metric": "metric",
+    "qc": "qc"
+  },
+  "locator": [
+    "source_line"
+  ],
+  "key": [
+    "arm",
+    "visit"
+  ],
+  "normalize": {
+    "arm": {
+      "trim": true,
+      "casefold": true
+    }
+  },
+  "collapse": true,
+  "duplicate_policy": "prefer_pass",
+  "duplicate_basis": "Synthetic dictionary: use a QC-pass value over an explicit FAIL only when passing values agree"
+}

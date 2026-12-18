@@ -1,0 +1,26 @@
+{
+  "case_id":"demo",
+  "source":"Synthetic published-table exercise, table.csv, lines 01–16",
+  "basis":"Synthetic dictionary in references/workflow.md, example only",
+  "long":{"value":"reported","unit":"unit","metric":"metric","qc":"qc"},
+  "locator":["source_line"],
+  "key":["arm","visit"],
+  "normalize":{"arm":{"trim":true,"casefold":true}},
+  "collapse":true,
+  "missing":{"ND":"not_detected","-999":"entry_missing"},
+  "metrics":{
+    "conc":{
+      "target":"mg/L",
+      "units":{"mg/L":"1","µg/mL":"1","μg/mL":"1","µg/L":"0.001"},
+      "minus":true,"decimal_comma":true,
+      "bounds":["0",null],"review":[null,"50"],
+      "qc":{"OK":"pass","FAIL":"invalid"},
+      "basis":"Example dictionary §Concentration"
+    },
+    "rate":{
+      "target":"%","units":{"%":"1","ratio":"100"},"bounds":["0","100"],
+      "qc":{"OK":"pass","FAIL":"invalid"},
+      "basis":"Example dictionary §Rate"
+    }
+  }
+}

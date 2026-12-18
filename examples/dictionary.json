@@ -1,0 +1,56 @@
+{
+  "missing": {
+    "ND": "not_detected",
+    "-999": "entry_missing"
+  },
+  "metrics": {
+    "conc": {
+      "target": "mg/L",
+      "units": {
+        "mg/L": "1",
+        "µg/mL": "1",
+        "µg/L": "0.001"
+      },
+      "minus": true,
+      "decimal_comma": true,
+      "bounds": [
+        "0",
+        null
+      ],
+      "review": [
+        null,
+        "50"
+      ],
+      "qc": {
+        "OK": "pass",
+        "FAIL": "invalid"
+      },
+      "basis": "Example dictionary §Concentration",
+      "scientific": true,
+      "fullwidth": true,
+      "micro_alias": true,
+      "unit_aliases": {
+        "mg L⁻¹": "mg/L"
+      },
+      "numeric_missing": {
+        "-999": "entry_missing"
+      }
+    },
+    "rate": {
+      "target": "%",
+      "units": {
+        "%": "1",
+        "ratio": "100"
+      },
+      "bounds": [
+        "0",
+        "100"
+      ],
+      "qc": {
+        "OK": "pass",
+        "FAIL": "invalid"
+      },
+      "basis": "Example dictionary §Rate"
+    }
+  }
+}
