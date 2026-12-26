@@ -32,7 +32,7 @@ def compile_rules(src,dictionary,order):
         rules["long"]=spec
     for k in ("case_id","source","basis","key"):
         if k not in rules: queries.append("Supply "+k+" from case and dictionary")
-    layouts=[rules["long"]] if rules.get("long") else rules["wide"]
+    layouts=[rules["long"]] if "long" in rules else rules["wide"]
     used=set(rules.get("key",[]))|set(rules.get("locator",[]))
     freq=defaultdict(Counter)
     unknown=Counter()

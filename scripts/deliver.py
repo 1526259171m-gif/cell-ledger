@@ -2,6 +2,7 @@
 import argparse, json, math, re, sys
 from pathlib import Path
 from verify import verify
+from project import project
 
 def check(ok,why):
     if not ok: raise ValueError(why)
@@ -139,7 +140,9 @@ def deliver(case_path,result_path,audit_dir,mapping,build=False,draft=None):
         check(draft is None,"--draft requires --build")
         out=read(result_path)
     check(isinstance(out,dict),"Top level must be an object")
-    check(not set(mapping)-{"bindings","files","tables"},"Unknown mapping directive")
+    check(not set(mapping)-{"bindings","files","tables","projections"},"Unknown mapping directive")
+    projections=mapping.get("projections",{})
+    check(not set(projections)&set(mapping.get("tables",{})),"Conflicting table definitions")
     check(not set(mapping.get("bindings",{}))&set(mapping.get("files",{})),"Conflicting mappings")
     notes=[]
     edits=[]
@@ -162,7 +165,8 @@ def deliver(case_path,result_path,audit_dir,mapping,build=False,draft=None):
     if not mapping.get("bindings"): notes.append("No numeric fields bound; check report values manually")
     if not mapping.get("files"): notes.append("Check artifact references manually")
     if set(mapping.get("files",{}).values())-set(mapping.get("tables",{})) and any(
-        x.lower().endswith(".csv") and x not in mapping.get("tables",{}) for x in mapping.get("files",{}).values()):
+        x.lower().endswith(".csv") and x not in mapping.get("tables",{}) and x not in projections
+        for x in mapping.get("files",{}).values()):
         notes.append("Unbound CSV contents require manual comparison")
     for filename,reference in mapping.get("tables",{}).items():
         import csv
@@ -171,6 +175,8 @@ def deliver(case_path,result_path,audit_dir,mapping,build=False,draft=None):
             with p.open(encoding="utf-8-sig",newline="") as f:
                 return list(csv.reader(f,strict=True))
         check(load_csv(under(root,filename))==load_csv(under(audit_dir,reference)),filename+" differs from audited table")
+    for filename,definition in projections.items():
+        project(audit_dir,definition,under(root,filename))
     contract=case.get("output_contract")
     spec=schema(contract,notes)
     validate(out,spec,"$",notes)

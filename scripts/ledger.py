@@ -1,4 +1,4 @@
-"""Cell Ledger 2.0. Read publication aggregates without statistical imputation."""
+"""Cell Ledger 2.1. Read publication aggregates without statistical imputation."""
 import argparse, csv, json, hashlib, re, shutil, sys, sqlite3, unicodedata
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
@@ -174,6 +174,17 @@ def validate(c,cols):
             require(k.strip() and k not in c.get("missing",{}) and k not in r.get("missing",{}),
                     "Token repair cannot impute missing values")
             require(isinstance(v,str) and lex(k,r) not in codes,"Unsafe token replacement")
+            # A dictionary alias may repair a spelling, but cannot turn a limit
+            # into an observed value, reverse the inequality, or move the limit.
+            original=lex(k,r)
+            limit=re.fullmatch(r"(<=|>=|≤|≥|<|>)\s*(.*)",original)
+            if limit:
+                replacement=re.fullmatch(r"(<=|>=|≤|≥|<|>)\s*(.*)",v)
+                signs={"≤":"<=","≥":">="}
+                op,threshold=limit.groups()
+                require(replacement is not None and
+                        signs.get(op,op)==signs.get(replacement[1],replacement[1]) and
+                        number(threshold)==number(replacement[2]),"Token repair would alter censoring")
             try: z=number(lex(k,r))
             except ValueError: continue
             require(z not in seen and number(v)==z,"Do not rewrite a number as another value")
@@ -424,7 +435,7 @@ def run(src,c,d):
         finally: backup.close();db.close()
     else: shutil.copyfile(src,snap)
     save(d/"rules.json",c)
-    for name in ["ledger.py","verify.py","independent.py","deliver.py"]:
+    for name in ["ledger.py","verify.py","independent.py","deliver.py","project.py"]:
         shutil.copyfile(Path(__file__).with_name(name),d/name)
     cols,rows=load_data(snap,c)
     save(d/"raw.json",rows)
@@ -450,7 +461,7 @@ def run(src,c,d):
     save(d/"quality.json",q)
     (d/"quality.md").write_text(quality_note(q,c,cells,groups),encoding="utf8")
     writecsv(d/"field_quality.csv",q["fields"],list(q["fields"][0]))
-    save(d/"run.json",dict(version="2.0",python=sys.version,sqlite=sqlite3.sqlite_version,
+    save(d/"run.json",dict(version="2.1",python=sys.version,sqlite=sqlite3.sqlite_version,
          unicode=unicodedata.unidata_version,source_name=src.name,source_sha256=hashfile(src),
          snapshot=snap.name,randomness="none",rerun=f"python ledger.py {snap.name} rules.json replay",
          stages=["snapshot","parse","validate","normalize","QC","reconcile","export"],

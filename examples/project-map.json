@@ -1,0 +1,20 @@
+{
+  "bindings": {
+    "/counts/input": "/source_cells", "/counts/retained": "/output_cells",
+    "/counts/usable": "/usable", "/counts/linked": "/linked", "/source": "/source",
+    "/status": "/status", "/uncertainty": "/uncertainty", "/changes": "/issues"
+  },
+  "files": {"/files/clean": "measurements.csv", "/files/quality": "audit/quality.json"},
+  "projections": {
+    "measurements.csv": {
+      "grain": "retained",
+      "columns": {
+        "source_line": {"source": "source_line"}, "group": {"key": "arm"},
+        "metric": {"cell": "metric"}, "raw_value": {"cell": "raw"},
+        "canonical_value": {"cell": "value"}, "canonical_unit": {"cell": "target"},
+        "qualifier": {"cell": "operator"}, "limit": {"cell": "limit"},
+        "status": {"cell": "status"}, "kind": {"cell": "kind"}, "evidence": {"cell": "ref"}
+      }
+    }
+  }
+}

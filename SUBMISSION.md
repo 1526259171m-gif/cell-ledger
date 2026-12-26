@@ -1,4 +1,4 @@
-# Cell Ledger 2.0 · 让每个科研汇总值都能回查到原表
+# Cell Ledger 2.1 · 让每个科研汇总值都能回查到原表
 
 ## 好任务
 
@@ -20,7 +20,7 @@ python -B scripts/deliver.py examples/case.json demo/result.json demo/audit exam
 
 ## 好效果
 
-同一份 12 格合成输入和相同规则文件下，旧版保留 2 个可用值、5 格待核。新版保留 5 个可用值、2 格待核。新增的三项可逐格验证：
+同一份 12 格合成输入和相同规则文件下，旧版保留 2 个可用值、5 格待核。V2.0 与 V2.1 均保留 5 个可用值、2 格待核。新增的三项可逐格验证：
 
 | 原始位置 | 差异 | 可用结果 |
 |---|---|---|
@@ -31,3 +31,17 @@ python -B scripts/deliver.py examples/case.json demo/result.json demo/audit exam
 两个相互冲突的合格数值继续待核。真零保留，ND 和检出限不作数值替代，等值的比例与百分数关联为同一项。用快照复跑得到相同的清洗表和决策记录。另在测试副本上改动解析值并更新日志哈希，独立核算仍能识别源值不一致。
 
 上述数字来自本地合成案例。旧版是本作品早期实现，未使用组织方白板或正式案例作本地对照，实际评分及 Agent 增益由平台评测。
+
+### V2.1 合成交付示例
+
+```sh
+python -B scripts/run_case.py examples/case.json examples/mini.csv examples/dictionary.json examples/workorder.json examples/project-map.json demo21
+```
+
+示意输出为 measurements.csv 共 11 行，含 5 个可用值、3 个暂缺、1 个无效、2 个待核。第 07 条来源的数值栏为空，限定符为 <，限值为 0.2。结果 JSON 引用这份实际 CSV。复核器逐行检查工单指定的列名、顺序、值、状态和定位。可单独重验：
+
+```sh
+python -B scripts/deliver.py demo21/recipe/case.json demo21/result.json demo21/audit demo21/recipe/mapping.json
+```
+
+在同一字典中额外声明将 <0.2 修成 0.2 时，V2.0 会输出一个可用标量；V2.1 在规则验证时拒绝该配置。此项本地对照说明删失信息得到保护。输出文件中的精度、来源或行次发生变化时，复核会报告差异位置。复杂工单的语义仍需按原文校核。
