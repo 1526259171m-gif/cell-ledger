@@ -1,4 +1,4 @@
-"""Cell Ledger 2.0. Read publication aggregates without statistical imputation."""
+"""Cell Ledger 2.2. Read publication aggregates without statistical imputation."""
 import argparse, csv, json, hashlib, re, shutil, sys, sqlite3, unicodedata
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
@@ -155,17 +155,30 @@ def validate(c,cols):
                 if hi is not None: number(hi)
                 if None not in (lo,hi): require(number(lo)<=number(hi),"Reversed limits")
         require(set(r.get("qc",{}).values())<= {"pass","invalid","review"},"Unknown QC action")
-        for option in ("minus","decimal_comma","fullwidth","micro_alias","scientific"):
+        for option in ("minus","decimal_comma","fullwidth","micro_alias","scientific","integer","open_min","open_max"):
             require(isinstance(r.get(option,False),bool),"Expected boolean: "+option)
+        for index,option in enumerate(("open_min","open_max")):
+            if r.get(option):
+                require(r.get("bounds",[None,None])[index] is not None,"Missing bound for "+option)
+        invalid=r.get("invalid",{})
+        require(isinstance(invalid,dict) and all(isinstance(why,str) and why.strip() for why in invalid.values()),
+                "Supply reasons for invalid source codes")
         for alias,u in r.get("unit_aliases",{}).items():
             require(u in r["units"] and alias not in r["units"],"Invalid or ambiguous unit alias "+alias)
         codes={**c.get("missing",{}),**r.get("missing",{})}
+        for raw in invalid:
+            require(raw.strip() and raw==raw.strip() and raw not in codes and lex(raw,r) not in codes,
+                    "Invalid source code overlaps missing or blank")
         for key,reason in codes.items():
             canonical=lex(key,r)
             require(reason and codes.get(canonical,reason)==reason,"Contradictory missing codes")
         seen={}
         for k,why in r.get("numeric_missing",{}).items():
             require(seen.setdefault(number(k),why)==why,"Conflicting numeric sentinels")
+        for raw in invalid:
+            try: numeric_code=number(lex(raw,r))
+            except ValueError: continue
+            require(numeric_code not in seen,"Invalid code overlaps numeric sentinel")
         for k,why in codes.items():
             try: num=number(lex(k,r))
             except ValueError: continue
@@ -174,6 +187,10 @@ def validate(c,cols):
             require(k.strip() and k not in c.get("missing",{}) and k not in r.get("missing",{}),
                     "Token repair cannot impute missing values")
             require(isinstance(v,str) and lex(k,r) not in codes,"Unsafe token replacement")
+            require(k not in invalid and lex(k,r) not in invalid, "Cannot repair an explicitly invalid value")
+            original=lex(k,r)
+            if original.startswith(("<",">","≤","≥")):
+                require(original==v,"Token repair would change a censoring limit")
             try: z=number(lex(k,r))
             except ValueError: continue
             require(z not in seen and number(v)==z,"Do not rewrite a number as another value")
@@ -220,12 +237,17 @@ def evaluate(cell,rule,c,problems):
     else:
         codes={**c.get("missing",{}),**rule.get("missing",{})}
         token=lex(x,rule)
-        if x not in codes and token not in codes:
+        invalid=rule.get("invalid",{})
+        if x not in codes and token not in codes and x not in invalid and token not in invalid:
             token=rule.get("tokens",{}).get(x,token)
         if raw is not None and token!=str(raw): flags.append("format_repair")
         if raw is None: kind="null" if cell["present"] else "absent"
         elif x in codes: kind="coded:"+codes[x]
         elif token in codes: kind="coded:"+codes[token]
+        elif x in invalid or token in invalid:
+            kind="invalid:"+invalid[x if x in invalid else token]
+            flags.append("invalid_source")
+            action="invalid"
         elif not x: kind="blank"
         else:
             matched=re.fullmatch(r"(<=|>=|≤|≥|<|>)\s*(.+)",token)
@@ -251,13 +273,20 @@ def evaluate(cell,rule,c,problems):
                     if op: limit=format(z,"f")
                     else:
                         converted=format(z,"f")
-                        if outside(z,rule.get("bounds",[None,None])):
+                        bounds=rule.get("bounds",[None,None])
+                        if (outside(z,bounds) or (rule.get("open_min") and z==number(bounds[0]))
+                                or (rule.get("open_max") and z==number(bounds[1]))):
                             flags.append("outside_bounds")
+                            action="invalid"
+                        if rule.get("integer") and z!=z.to_integral_value():
+                            flags.append("non_integer")
                             action="invalid"
                         if outside(z,rule.get("review",[None,None])):
                             flags.append("review_range")
                             if action=="usable": action="review"
         if kind not in ("observed","unparsed") and action=="usable": action="withheld"
+        if unit not in rule["units"] and "unknown_unit" not in flags:
+            flags.append("unknown_unit")
         q=cell["qc_raw"].strip()
         if cell["has_qc"]:
             verdict=rule.get("qc",{}).get(q,"unknown")
@@ -338,6 +367,54 @@ OUTPUT=["ref","row","field","locator","key","metric","value","target","status","
 def export_row(a):
     return {k:packed(a[k]) if isinstance(a[k],(dict,list)) else a[k] for k in OUTPUT}
 
+def record_export(d, cols, rows, layouts, cells):
+    """Preserve source row order and append one block per measurement column."""
+    prefix="clean__"
+    while any(name.startswith(prefix) for name in cols):
+        prefix="_"+prefix
+    attributes=("value","target","status","kind","operator","limit","flags","ref","representative")
+    columns=list(cols)
+    for layout in layouts:
+        columns.extend(prefix+layout["value"]+"__"+key for key in attributes)
+    def aligned_rows():
+        for i,row in enumerate(rows):
+            output=dict(row)
+            for j,layout in enumerate(layouts):
+                cell=cells[i*len(layouts)+j]
+                for key in attributes:
+                    value=cell[key]
+                    if key=="flags": value=packed(value)
+                    if key=="status" and cell["disposition"]=="linked": value="linked"
+                    output[prefix+layout["value"]+"__"+key]=value
+            yield output
+    writecsv(d/"records.csv",aligned_rows(),columns)
+    return prefix
+
+def row_events(a):
+    yield from a["flags"]
+    yield "status:"+("linked" if a["disposition"]=="linked" else a["status"])
+    if a["duplicate"] not in ("unique","not_comparable"):
+        yield "duplicate_member"
+    if a["kind"] in ("blank","absent","null") or a["kind"].startswith("coded:"):
+        yield "missing"
+    if a["kind"]=="censored": yield "censored"
+
+def impact(cells, groups):
+    statuses=Counter(a["status"] for a in cells if a["disposition"]=="retain")
+    rows=defaultdict(set)
+    examples={}
+    for a in cells:
+        for event in row_events(a):
+            rows[event].add(a["row"])
+            examples.setdefault(event,a["ref"])
+    return {
+        "retained_by_status":{k:statuses[k] for k in ("usable","withheld","invalid","review")},
+        "duplicate_group_count":len(groups),
+        "duplicate_member_cells":sum(len(g["members"]) for g in groups),
+        "affected_rows":{key:len(value) for key,value in sorted(rows.items())},
+        "example_refs":examples
+    }
+
 def fraction(n,total):
     if not total: return ""
     with localcontext() as ctx:
@@ -368,12 +445,14 @@ def report(cells,groups,rows,cols,c):
                               for state in ("usable","withheld","invalid","review")},
                            usable_zero=sum(a["value"]!="" and D(a["value"])==0 for a in retained)))
     warnings=[]
+    if c.get("unmapped_input"):
+        warnings.append("Unmapped source codes: check rules.json / unmapped_input and decisions.csv")
     if not c["key"]: warnings.append("Identity unknown: duplicate analysis disabled")
     for f in fields:
         if not f["usable"]: warnings.append(f"{f['metric']}: no usable output values")
         if f["review"]: warnings.append(f"{f['metric']}: review unresolved records")
         if f["duplicate_groups"] and not c.get("collapse"): warnings.append(f"{f['metric']}: check repeat weighting")
-    return dict(case_id=c.get("case_id"),source=c["source"],basis=c["basis"],
+    return dict(case_id=c.get("case_id"),source=c["source"],basis=c["basis"],**impact(cells,groups),
                 input_rows=len(rows),input_fields=cols,source_cells=len(cells),
                 output_cells=sum(f["retained"] for f in fields),linked=sum(f["linked"] for f in fields),
                 usable=sum(f["usable"] for f in fields),issues=Counter(v for a in cells for v in a["flags"]),
@@ -409,7 +488,22 @@ def quality_note(q,c,cells,groups):
         for event,refs in sorted(samples.items()):
             lines.append(f"- {flat(event)} 共 {len(refs)} 格，定位示例 {', '.join(refs[:4])}")
         lines.append("")
-    lines.extend(["## 使用边界","",f"重复组判定依据为 {flat(c.get('duplicate_basis',c['basis']))}。",
+    lines.extend(["## 原表影响范围","",
+                  f"共 {q['duplicate_group_count']} 个重复组，涉及 {q['duplicate_member_cells']} 格。"
+                  "以下按原始行号去重，宽表同一行可能出现在多类事件中。",
+                  "", "| 事件 | 涉及原行 / 输入行 | 首条定位与原值 | 判定结果 |",
+                  "|---|---:|---|---|"])
+    by_ref={a["ref"]:a for a in cells}
+    for event,count in q["affected_rows"].items():
+        sample=by_ref[q["example_refs"][event]]
+        where=flat(packed(sample["locator"])) if sample["locator"] else ""
+        state="linked" if sample["disposition"]=="linked" else sample["status"]
+        example=flat(packed(sample["raw"]))[:80]
+        result=flat(sample["value"]+" "+sample["target"]) if sample["value"] else "空"
+        lines.append(f"| {flat(event)} | {count}/{q['input_rows']} | {where} {sample['ref']} {example} | {state} · {result} |")
+    lines.extend(["","records.csv 按输入顺序保留原列及逐格结果。"
+                  "保留状态以 clean.csv 为准，关联格可通过 representative 回查。",
+                  "","## 使用边界","",f"重复组判定依据为 {flat(c.get('duplicate_basis',c['basis']))}。",
                   "全部变更见 decisions.csv，关联关系见 duplicates.json。下游仅从 usable.csv 取合格标量，"
                   "需要单独评估重复权重、可比性与缺失机制。"])
     for warning in q["uncertainty"]: lines.append("- "+flat(warning))
@@ -447,10 +541,11 @@ def run(src,c,d):
     writecsv(d/"exceptions.csv",[r for r in kept if r["status"]!="usable" or r["flags"]!="[]" and
               any(x not in ("format_repair","unit_conversion","unit_normalization") for x in loads(r["flags"]))],OUTPUT)
     q=report(cells,groups,rows,cols,c)
+    q["record_prefix"]=record_export(d,cols,rows,layouts,cells)
     save(d/"quality.json",q)
     (d/"quality.md").write_text(quality_note(q,c,cells,groups),encoding="utf8")
     writecsv(d/"field_quality.csv",q["fields"],list(q["fields"][0]))
-    save(d/"run.json",dict(version="2.0",python=sys.version,sqlite=sqlite3.sqlite_version,
+    save(d/"run.json",dict(version="2.2",python=sys.version,sqlite=sqlite3.sqlite_version,
          unicode=unicodedata.unidata_version,source_name=src.name,source_sha256=hashfile(src),
          snapshot=snap.name,randomness="none",rerun=f"python ledger.py {snap.name} rules.json replay",
          stages=["snapshot","parse","validate","normalize","QC","reconcile","export"],

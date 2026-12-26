@@ -1,10 +1,14 @@
-# Cell Ledger 2.0 · 科研数据清洗与处理
+# Cell Ledger 2.2 · 科研数据清洗与处理
 
 Agentic Science Playground · `challenge-a0e888fa`
 
 [Skill 入口](SKILL.md) · [作品与验证说明](SUBMISSION.md) · [清洗规则字典](references/workflow.md) · [V2 输入与交付接口](references/contract.md)
 
 Cell Ledger 用于清洗已发表汇总表的转录记录。每个测量值都有来源和处理记录，读者可以检查原文、单位换算、质控、重复项与最终去向。缺失、无效、低于检出限和真零分别保存。原始文件保持不变。
+
+## 2.2 的核验功能
+
+在字段角色和规则已确定时，未知单位和质控码可逐格隔离。records.csv 保留原行顺序、元数据和追加的判定，quality.md 提供按输入行去重的事件计数与定位。支持按字典检查无效码、整数和开闭边界。输出列映射见 [合同示例](references/contract.md)。
 
 ## 在本地运行
 

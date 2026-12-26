@@ -1,5 +1,5 @@
 """Validate a case result. Optionally build a separate candidate from verified bindings."""
-import argparse, json, math, re, sys
+import argparse, csv, json, math, re, sys
 from pathlib import Path
 from verify import verify
 
@@ -126,6 +126,33 @@ def validate(val,s,path,notes):
     if type(val) in (int,float):
         check(s.get("minimum",-math.inf)<=val<=s.get("maximum",math.inf),path+" range")
 
+def check_table(final, audit_dir, reference):
+    # Mapping form supports a case-specific layout with individually named columns.
+    if isinstance(reference,str):
+        table=reference
+        columns=None
+    else:
+        check(isinstance(reference,dict) and set(reference)=={"from","columns"},"Expected from and columns")
+        table=reference["from"]
+        columns=reference["columns"]
+        check(isinstance(columns,dict) and columns and all(columns),"Expected output column mapping")
+    check(table in ("clean.csv","usable.csv","field_quality.csv","exceptions.csv","records.csv","decisions.csv"),
+          "Unknown audit table")
+    with under(audit_dir,table).open(encoding="utf-8-sig",newline="") as src, \
+            final.open(encoding="utf-8-sig",newline="") as dst:
+        expected=csv.DictReader(src,strict=True)
+        actual=csv.reader(dst,strict=True)
+        if columns is None:
+            columns={k:k for k in expected.fieldnames}
+        check(set(columns.values())<=set(expected.fieldnames),"Unrecognized source column")
+        check(next(actual,None)==list(columns),final.name+" differs in header or column order")
+        for i,row in enumerate(expected,1):
+            got=next(actual,None)
+            check(got is not None and len(got)==len(columns),f"{final.name} differs at record {i}")
+            for j,(name,source) in enumerate(columns.items()):
+                check(got[j]==row[source],f"{final.name} differs at record {i}, column {name}")
+        check(next(actual,None) is None,final.name+" differs in row count")
+
 def deliver(case_path,result_path,audit_dir,mapping,build=False,draft=None):
     case=read(case_path)
     check("case_id" in case and case["case_id"] not in (None,""),"Missing original case_id")
@@ -165,12 +192,7 @@ def deliver(case_path,result_path,audit_dir,mapping,build=False,draft=None):
         x.lower().endswith(".csv") and x not in mapping.get("tables",{}) for x in mapping.get("files",{}).values()):
         notes.append("Unbound CSV contents require manual comparison")
     for filename,reference in mapping.get("tables",{}).items():
-        import csv
-        check(reference in ("clean.csv","usable.csv","field_quality.csv","exceptions.csv"),"Unknown table")
-        def load_csv(p):
-            with p.open(encoding="utf-8-sig",newline="") as f:
-                return list(csv.reader(f,strict=True))
-        check(load_csv(under(root,filename))==load_csv(under(audit_dir,reference)),filename+" differs from audited table")
+        check_table(under(root,filename),audit_dir,reference)
     contract=case.get("output_contract")
     spec=schema(contract,notes)
     validate(out,spec,"$",notes)

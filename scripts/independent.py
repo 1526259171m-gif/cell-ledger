@@ -95,11 +95,16 @@ def expect(row,c,layout,bad):
         value=value.replace(",",".")
     if r.get("scientific"):
         value=re.sub(r"\s*×\s*10\^\s*([-+]?[0-9]+)\Z",lambda a:"e"+a[1],value)
-    if t not in codes and value not in codes: value=r.get("tokens",{}).get(t,value)
+    invalid=r.get("invalid",{})
+    if not any(x in codes or x in invalid for x in (t,value)):
+        value=r.get("tokens",{}).get(t,value)
     expected["token"]=value
     state="withheld"
     if raw is None: kind="null" if field in row else "absent"
     elif t in codes or value in codes: kind="coded:"+codes[t if t in codes else value]
+    elif t in invalid or value in invalid:
+        kind="invalid:"+invalid.get(t,invalid.get(value))
+        state="invalid"
     elif not t: kind="blank"
     else:
         kind="observed"
@@ -125,6 +130,10 @@ def expect(row,c,layout,bad):
                     minimum,maximum=r.get(bounds,[None,None])
                     if (minimum is not None and z<Q(str(minimum))) or (maximum is not None and z>Q(str(maximum))):
                         state=classification
+                minimum,maximum=r.get("bounds",[None,None])
+                if r.get("integer") and z.denominator!=1: state="invalid"
+                if r.get("open_min") and z==Q(str(minimum)): state="invalid"
+                if r.get("open_max") and z==Q(str(maximum)): state="invalid"
     if "qc" in layout:
         verdict=r.get("qc",{}).get(qc.strip())
         if verdict=="invalid": state="invalid"

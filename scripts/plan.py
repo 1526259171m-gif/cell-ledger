@@ -32,7 +32,7 @@ def compile_rules(src,dictionary,order):
         rules["long"]=spec
     for k in ("case_id","source","basis","key"):
         if k not in rules: queries.append("Supply "+k+" from case and dictionary")
-    layouts=[rules["long"]] if rules.get("long") else rules["wide"]
+    layouts=[rules["long"]] if "long" in rules else rules["wide"]
     used=set(rules.get("key",[]))|set(rules.get("locator",[]))
     freq=defaultdict(Counter)
     unknown=Counter()
@@ -40,7 +40,7 @@ def compile_rules(src,dictionary,order):
         for k in ("unit","qc","value","metric"):
             if k in s and not (k=="metric" and rules.get("wide")): used.add(s[k])
         for row in rows:
-            m=string(row.get(s.get("metric")) if rules.get("long") else s["metric"]).strip()
+            m=string(row.get(s.get("metric")) if "long" in rules else s.get("metric")).strip()
             name=rules.get("metric_aliases",{}).get(m,m)
             unit=string(row.get(s["unit"])) if "unit" in s else s.get("fixed_unit","")
             qc=string(row.get(s.get("qc")))
@@ -50,7 +50,9 @@ def compile_rules(src,dictionary,order):
             else:
                 if canonical_unit(unit,rule) not in rule["units"]: unknown[f"{name} unit {unit!r}"]+=1
                 if "qc" in s and qc.strip() not in rule.get("qc",{}): unknown[f"{name} QC {qc!r}"]+=1
-    if unknown: queries.append("Review unmapped items. Keep genuinely unknown codes quarantined.")
+    # Unknown data codes are evidence. Only unresolved configuration blocks execution.
+    if unknown:
+        rules["unmapped_input"]=dict(unknown)
     if not queries:
         try: validate(rules,cols)
         except (KeyError,ValueError,TypeError) as e: queries.append(str(e))

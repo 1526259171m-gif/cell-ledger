@@ -9,6 +9,54 @@ getcontext().prec=100
 def check(ok,msg):
     if not ok: raise ValueError(msg)
 
+def check_records(path, raw, layouts, quality, cells, expected, groups):
+    prefix=quality["record_prefix"]
+    fields=quality["input_fields"]
+    with path.open(encoding="utf8",newline="") as stream:
+        rows=csv.DictReader(stream,strict=True)
+        suffixes="value target status kind operator limit flags ref representative".split()
+        extras=[prefix+s["value"]+"__"+k for s in layouts for k in suffixes]
+        check(rows.fieldnames==fields+extras,"Source-aligned columns differ")
+        for i,source in enumerate(raw,1):
+            row=next(rows,None)
+            check(row is not None and None not in row,f"Misaligned input record {i}")
+            for k in fields:
+                original="" if source.get(k) is None else str(source[k])
+                check(row[k]==original,f"Source field mismatch at {i}, {k}")
+            for j,spec in enumerate(layouts,1):
+                ref=f"r{i}c{j}"
+                cell=cells[ref]
+                block=prefix+spec["value"]+"__"
+                for k in suffixes:
+                    actual=row[block+k]
+                    value=cell[k]
+                    if k=="flags": actual=json.loads(actual)
+                    if k=="status" and expected[ref]["disposition"]=="linked":
+                        value="linked"
+                    check(actual==value,f"Source-aligned {ref} {k} differs")
+        check(next(rows,None) is None,"Extra source-aligned records")
+    totals=Counter()
+    affected=defaultdict(set)
+    samples={}
+    for ref,a in expected.items():
+        state=a["status"] if a["disposition"]=="retain" else "linked"
+        if state!="linked": totals[state]+=1
+        events=set(cells[ref]["flags"])
+        events.add("status:"+state)
+        if a["kind"].startswith("coded:") or a["kind"] in ("absent","null","blank"): events.add("missing")
+        if a["kind"]=="censored": events.add("censored")
+        if a["duplicate"] not in ("unique","not_comparable"): events.add("duplicate_member")
+        for event in events:
+            affected[event].add(a["row"])
+            samples.setdefault(event,ref)
+    check(quality["retained_by_status"]=={s:totals[s] for s in ("usable","invalid","review","withheld")},
+          "Retained status breakdown")
+    check(quality["affected_rows"]=={k:len(v) for k,v in affected.items()},"Affected row counts")
+    check(quality["example_refs"]==samples,"Event examples")
+    members={ref for group in groups for ref in group["members"]}
+    check(quality["duplicate_group_count"]==len(groups) and quality["duplicate_member_cells"]==len(members),
+          "Duplicate membership totals")
+
 def verify(d):
     def obj(n): return json.loads((d/n).read_text(encoding="utf8"))
     def tab(n):
@@ -25,6 +73,8 @@ def verify(d):
     check(len(retained)==len(records),"Repeated output reference")
     groups=obj("duplicates.json")
     recomputed=reconcile(d,run,rules,raw,cells,groups)
+    if run.get("version")=="2.2":
+        check_records(d/"records.csv",raw,layouts,quality,cells,recomputed,groups)
     decisions=tab("decisions.csv")
     check(len(decisions)==len(changes),"Decision coverage")
     for line,a in zip(decisions,changes):
@@ -106,6 +156,7 @@ def verify(d):
     mandatory={"ledger.py","verify.py","independent.py","deliver.py","rules.json","raw.json","profile.json","quality.md",
                "clean.csv","usable.csv","exceptions.csv","field_quality.csv","quality.json","duplicates.json",
                "decisions.csv","ledger.jsonl",run["snapshot"]}
+    if run.get("version")=="2.2": mandatory.add("records.csv")
     check(mandatory<=set(run["hashes"]),"Incomplete audit manifest")
     for n,h in run["hashes"].items():
         check(n==Path(n).name and hashlib.sha256((d/n).read_bytes()).hexdigest()==h,"File changed: "+n)
